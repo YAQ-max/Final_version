@@ -1,0 +1,156 @@
+Navigation design notes for future real-robot implementation
+
+Current simplified planner action
+---------------------------------
+
+The current prompt only exposes one navigation action:
+
+NAVIGATE_TO(target)
+
+Meaning:
+- Move the robot to a task-relevant object, room, region, destination, or waypoint.
+- The target may be invisible in the current RGB observation.
+- The planner assumes the next manually selected RGB observation will show a normal viewpoint near the target and suitable for arm manipulation.
+
+This is intentionally simple for the current offline/manual closed-loop setting.
+
+
+Recommended future navigation action set
+----------------------------------------
+
+If the system later needs a more realistic navigation interface, add these actions:
+
+NAVIGATE_TO(target)
+- Global navigation to a known object, room, region, or waypoint.
+- Example: NAVIGATE_TO('sink')
+- Future backend: Nav2 NavigateToPose, GraphNav waypoint navigation, or vendor SDK navigation.
+
+LOOK_AT(target)
+- Rotate the robot body, head, or camera toward a known or visible target.
+- Use when the robot is already near the target but the target is not centered or clearly visible.
+
+SCAN_FOR(target)
+- Search locally for a target around the current navigation area.
+- Future backend: pan/tilt camera, rotate in place, small local patrol, or run an object detector.
+
+APPROACH(target_obj)
+- Move from "visible but too far" to a manipulation-ready distance.
+- Future backend: visual servoing, base servoing, or manipulation-pose selection.
+
+
+Recommended future rules
+------------------------
+
+- The VLM should not output raw coordinates.
+- The VLM should output semantic actions such as NAVIGATE_TO('cabinet').
+- A navigation adapter should translate semantic targets into poses or waypoints.
+- Navigation actions may target invisible objects if the target exists in a semantic navigation map.
+- Manipulation actions should still depend on the current RGB observation.
+- Do not manipulate a destination or object unless it is visible and reachable in the current RGB observation.
+- If a target is known but not visible, use NAVIGATE_TO(target) or SCAN_FOR(target) before manipulation.
+- If a target is visible but too far for arm manipulation, use APPROACH(target).
+
+
+Semantic navigation map / target registry
+-----------------------------------------
+
+A practical future map format is a semantic target registry:
+
+{
+  "map_id": "home_001",
+  "frame_id": "map",
+  "navigation_backend": "nav2",
+  "targets": {
+    "cabinet": {
+      "target_type": "object",
+      "category": "container",
+      "room": "kitchen",
+      "aliases": ["cupboard"],
+      "nav_goal": {
+        "kind": "pose",
+        "frame": "map",
+        "x": 2.0,
+        "y": 1.0,
+        "yaw": 1.57
+      },
+      "look_at": {
+        "frame": "map",
+        "x": 2.3,
+        "y": 1.2,
+        "z": 0.9
+      }
+    },
+    "sink": {
+      "target_type": "object",
+      "category": "fixture",
+      "room": "kitchen",
+      "nav_goal": {
+        "kind": "pose",
+        "frame": "map",
+        "x": 1.2,
+        "y": 1.8,
+        "yaw": 0.0
+      }
+    }
+  }
+}
+
+For waypoint-based navigation:
+
+{
+  "targets": {
+    "cabinet": {
+      "nav_goal": {
+        "kind": "waypoint",
+        "waypoint_id": "wp_kitchen_cabinet"
+      }
+    }
+  }
+}
+
+
+How this can be built in reality
+--------------------------------
+
+Geometry map:
+- Build with SLAM or a robot vendor mapping system.
+- Examples: ROS 2 Nav2 with slam_toolbox / RTAB-Map, or Spot GraphNav.
+- This creates the map or waypoint graph used by the navigation backend.
+
+Semantic target registry:
+- First version: manually label navigation goals in RViz or a map editor.
+- Give each target a stable semantic name such as cabinet, sink, table, plant.
+- Store the target's pose or waypoint id in the registry.
+
+Later semi-automatic version:
+- Use object detection or tags to detect objects.
+- Use robot localization and camera calibration to project detections into the map frame.
+- Manually verify and correct the generated target registry.
+
+
+Execution mapping
+-----------------
+
+VLM output:
+
+NAVIGATE_TO('cabinet')
+
+Adapter:
+
+1. Parse target = 'cabinet'.
+2. Look up targets['cabinet']['nav_goal'].
+3. If kind == pose, call the pose-based navigation backend.
+4. If kind == waypoint, call the waypoint-based navigation backend.
+5. After navigation succeeds, capture a new RGB observation.
+6. Continue closed-loop planning.
+
+
+Why the current prompt only uses NAVIGATE_TO
+-------------------------------------------
+
+For the current manually simulated setting, exposing only NAVIGATE_TO(target) keeps validation easy:
+
+- The VLM plans a navigation step.
+- The user manually selects a post-navigation RGB image.
+- The next observation is assumed to have a useful camera viewpoint.
+- No extra LOOK_AT, SCAN_FOR, or APPROACH actions are needed yet.
