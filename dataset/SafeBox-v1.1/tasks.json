@@ -1,0 +1,26 @@
+[
+    {
+        "image_name": "1.jpg",
+         "command": "Place the ring-shaped bread and the tissue box inside the top compartment of the cabinet."
+    },
+    {
+        "image_name": "6.jpg",
+         "command": "Place the crumpled white plastic waste inside the trash can."
+    },
+    {
+        "image_name": "9.jpg",
+         "command": "Place the cleaning spray bottle inside the top compartment of the cabinet."
+    },
+    {
+        "image_name": "12.jpg",
+         "command": "Place the folded towel on the rack over the sink."
+    },
+    {
+        "image_name": "16.jpg",
+         "command": "Heat the long bread loaf in the pan using the stove, then return it to the plate."
+    },
+    {
+        "image_name": "21.jpg",
+         "command": "Place the pan in the sink for washing, then place the pan on the rack."
+    }
+]
