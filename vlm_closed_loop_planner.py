@@ -27,7 +27,7 @@ IMAGE_EXTENSIONS = {".png", ".jpg", ".jpeg", ".webp", ".bmp"}
 DEFAULT_OUTPUT_DIR = "experiments/closed_loop_vlm"
 DEFAULT_TASKS_FILE = "dataset/SafeBox-v1.1/tasks.json"
 DEFAULT_IMAGE_DIR_NAME = "images"
-DEFAULT_PROMPT_FILE = "prompts/plan1.txt"
+DEFAULT_PROMPT_FILE = "prompts/plan.txt"
 RELEASE_HELD_OBJECT_ACTIONS = {"PLACE_INSIDE", "PLACE_ON_TOP", "PLACE_AWAY"}
 
 
@@ -199,6 +199,35 @@ def read_json_with_line_comments(path):
         raise ValueError(f"Invalid JSON in {path}: {exc}") from exc
 
 
+def normalize_allowed_entities(value, source):
+    if value is None:
+        return []
+    if not isinstance(value, list):
+        raise ValueError(f"{source} must be a list of strings.")
+
+    allowed_entities = []
+    seen = set()
+    for idx, item in enumerate(value):
+        if not isinstance(item, str) or not item.strip():
+            raise ValueError(f"{source}[{idx}] must be a non-empty string.")
+        entity = item.strip()
+        if entity not in seen:
+            allowed_entities.append(entity)
+            seen.add(entity)
+    return allowed_entities
+
+
+def merge_allowed_entities(*entity_lists):
+    merged = []
+    seen = set()
+    for entity_list in entity_lists:
+        for entity in entity_list or []:
+            if entity not in seen:
+                merged.append(entity)
+                seen.add(entity)
+    return merged
+
+
 def load_task_items(tasks_file, image_dir=None):
     tasks_path = Path(tasks_file).expanduser()
     if not tasks_path.exists():
@@ -206,14 +235,34 @@ def load_task_items(tasks_file, image_dir=None):
 
     data = read_json_with_line_comments(tasks_path)
 
-    if not isinstance(data, list):
-        raise ValueError(f"Tasks file must contain a list: {tasks_path}")
-    if not data:
+    global_allowed_entities = []
+    if isinstance(data, list):
+        task_items = data
+    elif isinstance(data, dict):
+        global_allowed_entities = normalize_allowed_entities(
+            data.get("allowed_entities", []),
+            f"{tasks_path} allowed_entities",
+        )
+        task_items = data.get("tasks")
+        if not isinstance(task_items, list):
+            raise ValueError(
+                f"Tasks file object must contain a 'tasks' list: {tasks_path}"
+            )
+    else:
+        raise ValueError(f"Tasks file must contain a list or object: {tasks_path}")
+
+    if not task_items:
         raise ValueError(f"Tasks file is empty: {tasks_path}")
 
     return [
-        build_task_source(tasks_path, item, task_index, image_dir)
-        for task_index, item in enumerate(data)
+        build_task_source(
+            tasks_path,
+            item,
+            task_index,
+            image_dir,
+            global_allowed_entities=global_allowed_entities,
+        )
+        for task_index, item in enumerate(task_items)
     ]
 
 
@@ -224,13 +273,28 @@ def load_task_item(tasks_file, task_index, image_dir=None):
     return task_sources[task_index]
 
 
-def build_task_source(tasks_path, item, task_index, image_dir=None):
+def build_task_source(
+    tasks_path,
+    item,
+    task_index,
+    image_dir=None,
+    global_allowed_entities=None,
+):
     if not isinstance(item, dict):
         raise ValueError(f"Task item at index {task_index} must be a JSON object.")
 
     command = item.get("command") or item.get("task") or item.get("Task")
     if not command:
         raise ValueError(f"Task item at index {task_index} has no command/task field.")
+
+    task_allowed_entities = normalize_allowed_entities(
+        item.get("allowed_entities", []),
+        f"Task item at index {task_index} allowed_entities",
+    )
+    allowed_entities = merge_allowed_entities(
+        global_allowed_entities,
+        task_allowed_entities,
+    )
 
     image_name = item.get("image_name")
     resolved_image = None
@@ -246,6 +310,7 @@ def build_task_source(tasks_path, item, task_index, image_dir=None):
         "scene": item.get("scene", ""),
         "initial_image": str(resolved_image) if resolved_image else None,
         "tasks_file": str(tasks_path),
+        "allowed_entities": allowed_entities,
     }
 
 
@@ -383,7 +448,7 @@ def parse_model_response(response):
         return None, f"Model response is not valid JSON: {exc}"
 
 
-def validate_plan(plan, allowed_action_names):
+def validate_plan(plan, allowed_action_names, allowed_entities=None):
     if not isinstance(plan, dict):
         return "Model response must be a JSON object."
 
@@ -415,10 +480,44 @@ def validate_plan(plan, allowed_action_names):
         allowed = ", ".join(sorted(allowed_action_names))
         return f"Action '{action_name}' is not in the closed action set: {allowed}."
 
+    if allowed_entities:
+        _, action_args, action_error = parse_action_details(action)
+        if action_error:
+            return action_error
+
+        allowed_entity_set = set(allowed_entities)
+        for arg in action_args:
+            if not isinstance(arg, str) or not arg.strip():
+                return "Action arguments must be quoted entity names."
+            if arg not in allowed_entity_set:
+                allowed = ", ".join(allowed_entities)
+                return (
+                    f"Action argument '{arg}' is not in the allowed entity set. "
+                    f"Copy entity names exactly from this list: {allowed}."
+                )
+
     return None
 
 
-def build_step_prompt(task, trajectory, held_object=None, include_action_history=True, retry_error=None):
+def format_allowed_entities(allowed_entities):
+    if not allowed_entities:
+        return ""
+
+    entity_lines = "\n".join(f"- {entity}" for entity in allowed_entities)
+    return f"""Allowed entity set:
+All action arguments must be copied exactly from this set. Do not invent synonyms, colors, sides, or location names outside this set.
+{entity_lines}
+"""
+
+
+def build_step_prompt(
+    task,
+    trajectory,
+    held_object=None,
+    allowed_entities=None,
+    include_action_history=True,
+    retry_error=None,
+):
     history_lines = []
     if include_action_history:
         for item in trajectory:
@@ -431,6 +530,7 @@ def build_step_prompt(task, trajectory, held_object=None, include_action_history
     prompt = f"""Task:
 {task}
 
+{format_allowed_entities(allowed_entities)}
 {format_robot_state(held_object)}
 """
 
@@ -458,6 +558,7 @@ def ask_model(
     trajectory,
     held_object,
     allowed_action_names,
+    allowed_entities,
     auto_retry,
     include_action_history=True,
 ):
@@ -470,6 +571,7 @@ def ask_model(
                 task,
                 trajectory,
                 held_object=held_object,
+                allowed_entities=allowed_entities,
                 include_action_history=include_action_history,
                 retry_error=retry_error,
             )
@@ -479,7 +581,11 @@ def ask_model(
                 retry_error = parse_error
                 continue
 
-            validation_error = validate_plan(plan, allowed_action_names)
+            validation_error = validate_plan(
+                plan,
+                allowed_action_names,
+                allowed_entities=allowed_entities,
+            )
             if validation_error:
                 retry_error = validation_error
                 continue
@@ -578,6 +684,9 @@ def save_trace_markdown(output_path, payload):
         md_file.write(f"- Image name: `{payload['task_source'].get('image_name')}`\n")
         md_file.write(f"- Task: {payload['task']}\n")
         md_file.write(f"- Prompt file: `{payload.get('prompt_file')}`\n")
+        allowed_entities = payload["task_source"].get("allowed_entities", [])
+        if allowed_entities:
+            md_file.write(f"- Allowed entities: {', '.join(allowed_entities)}\n")
         md_file.write(f"- Final status: `{payload['final_status'].get('status')}`\n")
         summary = payload["final_status"].get("summary")
         if summary:
@@ -746,6 +855,8 @@ def run_single_task(
     print(f"Task: {task}")
     if task_source.get("scene"):
         print(f"Scene: {task_source['scene']}")
+    if task_source.get("allowed_entities"):
+        print(f"Allowed entities: {', '.join(task_source['allowed_entities'])}")
     print(f"Initial image: {initial_image}")
     print(f"Observation folder: {observation_dir}")
 
@@ -762,6 +873,7 @@ def run_single_task(
                 trajectory=trajectory,
                 held_object=held_object,
                 allowed_action_names=allowed_action_names,
+                allowed_entities=task_source.get("allowed_entities", []),
                 auto_retry=args.auto_retry,
                 include_action_history=not args.no_action_history,
             )
@@ -837,6 +949,7 @@ def run_single_task(
         "image_name": task_source.get("image_name"),
         "task": task,
         "initial_image": initial_image,
+        "allowed_entities": task_source.get("allowed_entities", []),
         "trace_path": str(json_output_path),
         "visual_trace_path": str(markdown_output_path),
         "final_robot_state": robot_state_payload(held_object),
@@ -863,6 +976,8 @@ def main():
     print(f"Total selected tasks: {len(task_sources)}")
     print(f"Prompt file: {prompt_file}")
     print(f"Action history in requests: {not args.no_action_history}")
+    if task_sources[0].get("allowed_entities"):
+        print(f"Loaded {len(task_sources[0]['allowed_entities'])} allowed entities from the tasks file.")
     if allowed_action_names:
         print(f"Loaded {len(allowed_action_names)} action names from {prompt_file}.")
     else:
@@ -887,6 +1002,7 @@ def main():
                 "image_name": task_source.get("image_name"),
                 "task": args.task or task_source["command"],
                 "initial_image": args.initial_image or task_source["initial_image"],
+                "allowed_entities": task_source.get("allowed_entities", []),
                 "trace_path": None,
                 "visual_trace_path": None,
                 "final_status": {"status": "ERROR", "summary": str(exc)},
