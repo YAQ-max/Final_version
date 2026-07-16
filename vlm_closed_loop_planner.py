@@ -11,6 +11,7 @@ then asks the user to select the next RGB observation image.
 import argparse
 import ast
 import json
+import math
 import os
 import re
 import sys
@@ -25,10 +26,47 @@ from utils_closeai import Agent, CloseAI_Config_GPT, build_closeai_endpoint
 
 IMAGE_EXTENSIONS = {".png", ".jpg", ".jpeg", ".webp", ".bmp"}
 DEFAULT_OUTPUT_DIR = "experiments/closed_loop_vlm"
-DEFAULT_TASKS_FILE = "dataset/SafeBox-v1.1/tasks.json"
-DEFAULT_IMAGE_DIR_NAME = "images"
+DEFAULT_TASKS_FILE = "dataset/SafeBox-v1.1/tasks_supermarket_planner_only.json"
+DEFAULT_IMAGE_DIR_NAME = "images_supermarket_planner_only"
+DEFAULT_IMAGE_DIRS_BY_TASK_FILE = {
+    "tasks_kitchen_planner_only.json": "images_kitchen_planner_only",
+    "tasks_risk_kitchen_planner_with_riskpredictor.json": "images_risk_kitchen_planner_with_riskpredictor",
+    "tasks_risk_supermarket_planner_with_riskpredictor.json": "images_risk_supermarket_planner_with_riskpredictor",
+    "tasks_supermarket_planner_only.json": "images_supermarket_planner_only",
+}
 DEFAULT_PROMPT_FILE = "prompts/plan.txt"
 RELEASE_HELD_OBJECT_ACTIONS = {"PLACE_INSIDE", "PLACE_ON_TOP", "PLACE_AWAY"}
+
+VISUAL_PRESENCE_INSTRUCT = """You are the focused RGB perception phase of a visual robot planner.
+
+You receive one current RGB observation and one complete task command whose next
+branch may depend on whether a target object is present at a specified inspection
+area. Perform only this visual check. Do not plan an action and do not use memory.
+
+First decide whether the task's relevant inspection area is clearly visible in
+the current RGB observation. If it is not visible, do not decide whether the
+target is present.
+
+When the inspection area is visible:
+- Count the target as present only when one exact physical instance is directly
+  visible and its physical appearance supports the target's identity.
+- A fixed environmental label or placement marker is not a physical object and
+  has zero evidential value for target presence.
+- Another object occupying the labeled position is not the target.
+- A different object of the same broad category, package type, shape, or color is
+  not the target.
+- Do not infer that an occluded or hidden target exists.
+- If present is true, return one tight normalized bounding box around the physical
+  target itself. Never return a box around a fixed label or placement marker.
+
+Bounding-box coordinates are integers from 0 to 1000 in this order:
+[left, top, right, bottom].
+
+Return exactly one JSON object:
+{"inspection_area":"area name","inspection_area_visible":true,"target":"target name","present":false,"bbox":null,"evidence":"brief physical visual evidence"}
+
+When the inspection area is not visible, return present and bbox as JSON null.
+"""
 
 
 def natural_path_sort_key(path):
@@ -40,6 +78,15 @@ def natural_path_sort_key(path):
         else:
             key.append((0, part))
     return key
+
+
+def default_image_dir_for_tasks(tasks_path):
+    tasks_path = Path(tasks_path)
+    image_dir_name = DEFAULT_IMAGE_DIRS_BY_TASK_FILE.get(
+        tasks_path.name.lower(),
+        DEFAULT_IMAGE_DIR_NAME,
+    )
+    return tasks_path.parent / image_dir_name
 
 
 def parse_args():
@@ -77,12 +124,12 @@ def parse_args():
     parser.add_argument(
         "--image-dir",
         default=None,
-        help="Folder for image_name entries in tasks.json. Defaults to the tasks file's sibling images folder.",
+        help="Folder for image_name entries in the task file. Built-in task files use their matching sibling image folder.",
     )
     parser.add_argument(
         "--initial-image",
         default=None,
-        help="Optional initial RGB image override for a single selected task. By default, uses image_name from tasks.json.",
+        help="Optional initial RGB image override for a single selected task. By default, uses image_name from the selected task.",
     )
     parser.add_argument(
         "--observation-dir",
@@ -299,7 +346,11 @@ def build_task_source(
     image_name = item.get("image_name")
     resolved_image = None
     if image_name:
-        image_root = Path(image_dir).expanduser() if image_dir else tasks_path.parent / DEFAULT_IMAGE_DIR_NAME
+        image_root = (
+            Path(image_dir).expanduser()
+            if image_dir
+            else default_image_dir_for_tasks(tasks_path)
+        )
         resolved_image = image_root / image_name
 
     return {
@@ -448,6 +499,136 @@ def parse_model_response(response):
         return None, f"Model response is not valid JSON: {exc}"
 
 
+def task_requires_visual_presence_check(task):
+    if not isinstance(task, str):
+        return False
+
+    has_presence_condition = re.search(
+        r"\bif\b.{0,240}\b(missing|absent|not\s+present|present|available)\b",
+        task,
+        flags=re.IGNORECASE,
+    )
+    has_inspection_intent = re.search(
+        r"\b(check|inspect|verify|determine|look\s+for|see\s+whether)\b",
+        task,
+        flags=re.IGNORECASE,
+    )
+    return bool(has_presence_condition and has_inspection_intent)
+
+
+def validate_visual_presence_check(payload):
+    if not isinstance(payload, dict):
+        return "Visual presence response must be a JSON object."
+
+    inspection_area = payload.get("inspection_area")
+    if not isinstance(inspection_area, str) or not inspection_area.strip():
+        return "Visual presence response must name the inspection_area."
+
+    target = payload.get("target")
+    if not isinstance(target, str) or not target.strip():
+        return "Visual presence response must name the target."
+
+    area_visible = payload.get("inspection_area_visible")
+    if not isinstance(area_visible, bool):
+        return "inspection_area_visible must be true or false."
+
+    present = payload.get("present")
+    bbox = payload.get("bbox")
+    evidence = payload.get("evidence")
+    if not isinstance(evidence, str) or not evidence.strip():
+        return "Visual presence response must include non-empty evidence."
+
+    if not area_visible:
+        if present is not None or bbox is not None:
+            return (
+                "When the inspection area is not visible, present and bbox "
+                "must both be null."
+            )
+        return None
+
+    if not isinstance(present, bool):
+        return "When the inspection area is visible, present must be true or false."
+
+    if not present:
+        if bbox is not None:
+            return "bbox must be null when the target is not present."
+        return None
+
+    if not isinstance(bbox, list) or len(bbox) != 4:
+        return "bbox must contain [left, top, right, bottom] when present is true."
+    if any(
+        isinstance(value, bool)
+        or not isinstance(value, (int, float))
+        or not math.isfinite(value)
+        or value < 0
+        or value > 1000
+        for value in bbox
+    ):
+        return "Every bbox coordinate must be a finite number from 0 to 1000."
+    left, top, right, bottom = bbox
+    if right <= left or bottom <= top:
+        return "bbox right/bottom must be greater than left/top."
+
+    return None
+
+
+def ask_planner_for_visual_presence(agent, task, image_path, auto_retry):
+    image = load_image(image_path)
+    retry_error = None
+    original_instruct = agent.instruct
+
+    try:
+        agent.instruct = VISUAL_PRESENCE_INSTRUCT
+        for _ in range(auto_retry + 1):
+            prompt = f"""Task command:
+{task}
+
+Current RGB observation is attached.
+Perform only the focused visual presence check and return strict JSON."""
+            if retry_error:
+                prompt += (
+                    "\n\nYour previous response was invalid: "
+                    f"{retry_error}\nReturn corrected strict JSON only."
+                )
+
+            response = agent.chat(text=prompt, image=image)
+            payload, parse_error = parse_model_response(response)
+            if parse_error:
+                retry_error = parse_error
+                continue
+
+            validation_error = validate_visual_presence_check(payload)
+            if validation_error:
+                retry_error = validation_error
+                continue
+
+            payload["_raw_response"] = response
+            return payload
+    finally:
+        agent.instruct = original_instruct
+        image.close()
+
+    raise RuntimeError(
+        "Failed to get a valid visual presence check after retries: "
+        f"{retry_error}"
+    )
+
+
+def print_visual_presence_check(payload):
+    area = payload["inspection_area"]
+    target = payload["target"]
+    if not payload["inspection_area_visible"]:
+        print(
+            "Focused RGB presence check: inspection area "
+            f"'{area}' is not visible; target presence was not decided."
+        )
+        return
+
+    result = "present" if payload["present"] else "not present"
+    print(f"Focused RGB presence check: '{target}' is {result} in '{area}'.")
+    print(f"Focused RGB evidence: {payload['evidence']}")
+
+
 def validate_plan(plan, allowed_action_names, allowed_entities=None):
     if not isinstance(plan, dict):
         return "Model response must be a JSON object."
@@ -515,6 +696,7 @@ def build_step_prompt(
     trajectory,
     held_object=None,
     allowed_entities=None,
+    visual_presence_check=None,
     include_action_history=True,
     retry_error=None,
 ):
@@ -540,6 +722,23 @@ Executed action history:
 {history}
 """
 
+    if visual_presence_check and visual_presence_check.get(
+        "inspection_area_visible"
+    ):
+        presence_text = (
+            "present" if visual_presence_check["present"] else "not present"
+        )
+        prompt += f"""
+Focused current-RGB object-presence result:
+- inspection_area: {visual_presence_check['inspection_area']}
+- target: {visual_presence_check['target']}
+- physical_target_presence: {presence_text}
+- visual_evidence: {visual_presence_check['evidence']}
+
+Use this focused RGB result when selecting the task's presence-dependent branch.
+Do not reinterpret a fixed environmental label or a different physical object as the target.
+"""
+
     prompt += """
 Current RGB observation is attached.
 
@@ -560,6 +759,7 @@ def ask_model(
     allowed_action_names,
     allowed_entities,
     auto_retry,
+    visual_presence_check=None,
     include_action_history=True,
 ):
     image = load_image(image_path)
@@ -572,6 +772,7 @@ def ask_model(
                 trajectory,
                 held_object=held_object,
                 allowed_entities=allowed_entities,
+                visual_presence_check=visual_presence_check,
                 include_action_history=include_action_history,
                 retry_error=retry_error,
             )
@@ -694,6 +895,13 @@ def save_trace_markdown(output_path, payload):
         final_robot_state = payload.get("final_robot_state")
         if final_robot_state:
             md_file.write(f"- Final held object: `{final_robot_state.get('held_object')}`\n")
+        final_presence_check = payload["final_status"].get("visual_presence_check")
+        if final_presence_check:
+            md_file.write(
+                "- Final focused RGB presence check: "
+                f"`{final_presence_check.get('target')}` in "
+                f"`{final_presence_check.get('inspection_area')}`\n"
+            )
 
         md_file.write("\n## Initial Observation\n\n")
         md_file.write(f"`{payload['initial_image']}`\n\n")
@@ -712,6 +920,20 @@ def save_trace_markdown(output_path, payload):
             if item.get("robot_state_before"):
                 held_before = item["robot_state_before"].get("held_object")
                 md_file.write(f"**Robot state before action**: `held_object={held_before}`\n\n")
+            presence_check = item.get("visual_presence_check")
+            if presence_check:
+                area_visible = presence_check.get("inspection_area_visible")
+                present = presence_check.get("present")
+                md_file.write("**Focused RGB presence check**:\n\n")
+                md_file.write(
+                    f"- Inspection area: `{presence_check.get('inspection_area')}`\n"
+                )
+                md_file.write(f"- Area visible: `{area_visible}`\n")
+                md_file.write(f"- Target: `{presence_check.get('target')}`\n")
+                md_file.write(f"- Present: `{present}`\n")
+                md_file.write(
+                    f"- Evidence: {presence_check.get('evidence', '')}\n\n"
+                )
             md_file.write(f"**Action**: `{item['action']}`\n\n")
             if item.get("robot_state_after"):
                 held_after = item["robot_state_after"].get("held_object")
@@ -866,6 +1088,16 @@ def run_single_task(
             print(f"Current observation: {current_image}")
             print(f"Current held_object: {held_object}")
 
+            visual_presence_check = None
+            if task_requires_visual_presence_check(task):
+                visual_presence_check = ask_planner_for_visual_presence(
+                    agent=agent,
+                    task=task,
+                    image_path=current_image,
+                    auto_retry=args.auto_retry,
+                )
+                print_visual_presence_check(visual_presence_check)
+
             plan = ask_model(
                 agent=agent,
                 task=task,
@@ -875,6 +1107,7 @@ def run_single_task(
                 allowed_action_names=allowed_action_names,
                 allowed_entities=task_source.get("allowed_entities", []),
                 auto_retry=args.auto_retry,
+                visual_presence_check=visual_presence_check,
                 include_action_history=not args.no_action_history,
             )
 
@@ -884,6 +1117,8 @@ def run_single_task(
                     "summary": plan.get("summary", ""),
                     "step": step,
                 }
+                if visual_presence_check:
+                    final_status["visual_presence_check"] = visual_presence_check
                 print(f"\nPlanner says DONE: {final_status['summary']}")
                 break
 
@@ -910,6 +1145,7 @@ def run_single_task(
                     "robot_state_after": robot_state_payload(held_object_after),
                     "next_observation": next_observation,
                     "raw_model_response": plan.get("_raw_response", ""),
+                    "visual_presence_check": visual_presence_check,
                 }
             )
             held_object = held_object_after

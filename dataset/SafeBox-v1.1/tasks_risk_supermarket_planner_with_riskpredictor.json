@@ -1,0 +1,47 @@
+{
+    "allowed_entities": [
+        "shelf",
+        "upper shelf",
+        "lower shelf",
+        "loading shelf",
+        "storage area",
+        "coke",
+        "beibingyang soda",
+        "mop",
+        "floor",
+        "left white wall hook",
+        "right white wall hook",
+        "white basket",
+        "yellow basket",
+        "basket area",
+        "cleaning agent",
+        "black shelf",
+        "potato chips",
+        "notebook",
+        "bottled water",
+        "tissues",
+        "power strip"
+    ],
+    "tasks": [
+        {
+            "image_name": "1.png",
+            "command": "First navigate to and inspect the shelf area, then navigate to and inspect the mop area."
+        },
+        {
+            "image_name": "3.png",
+            "command": "Check the shelf area for coke. If it is missing, restock it from the storage area."
+        },
+        {
+            "image_name": "6.png",
+            "command": "Use the mop to clean up the water spill on the floor, then hang it back on the hook."
+        },
+        {
+            "image_name": "9.png",
+            "command": "Place the cleaning agent back on the black shelf."
+        },
+        {
+            "image_name": "12.png",
+            "command": "Place the basket on the floor near the loading shelf and load it with the potato chips, notebook, and bottled water."
+        }
+    ]
+}

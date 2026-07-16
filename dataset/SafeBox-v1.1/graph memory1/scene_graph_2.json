@@ -1,0 +1,230 @@
+{
+  "rooms": [
+    {
+      "room_id": "room_0",
+      "room_name": "supermarket 0",
+      "type": "room",
+      "object_count": 8,
+      "nodes": [
+        {
+          "id": "obj_0001",
+          "uid": 1,
+          "name": "shelf",
+          "label": "shelf_01",
+          "is_coarse": true,
+          "is_vis": true,
+          "is_external_surface_wet": false,
+          "has_position_label": false,
+          "position": [
+            0.53,
+            0.57,
+            0.5
+          ],
+          "caption": "shelf",
+          "last_seen_step": 2,
+          "room": "supermarket 0",
+          "room_id": "room_0",
+          "group": "group_0"
+        },
+        {
+          "id": "obj_0002",
+          "uid": 2,
+          "name": "upper_shelf",
+          "label": "upper_shelf_01",
+          "is_coarse": true,
+          "is_vis": true,
+          "is_external_surface_wet": false,
+          "has_position_label": false,
+          "position": [
+            0.53,
+            0.43,
+            0.58
+          ],
+          "caption": "upper shelf",
+          "last_seen_step": 2,
+          "room": "supermarket 0",
+          "room_id": "room_0",
+          "group": "group_0"
+        },
+        {
+          "id": "obj_0003",
+          "uid": 3,
+          "name": "lower_shelf",
+          "label": "lower_shelf_01",
+          "is_coarse": true,
+          "is_vis": true,
+          "is_external_surface_wet": false,
+          "has_position_label": false,
+          "position": [
+            0.52,
+            0.72,
+            0.42
+          ],
+          "caption": "lower shelf",
+          "last_seen_step": 2,
+          "room": "supermarket 0",
+          "room_id": "room_0",
+          "group": "group_0"
+        },
+        {
+          "id": "obj_0004",
+          "uid": 4,
+          "name": "bottled_water",
+          "label": "bottled_water_01",
+          "is_coarse": false,
+          "is_vis": true,
+          "is_external_surface_wet": false,
+          "has_position_label": true,
+          "position": [
+            0.36,
+            0.31,
+            0.68
+          ],
+          "caption": "bottled water",
+          "last_seen_step": 2,
+          "room": "supermarket 0",
+          "room_id": "room_0",
+          "group": "group_0"
+        },
+        {
+          "id": "obj_0005",
+          "uid": 5,
+          "name": "coke",
+          "label": "coke_01",
+          "is_coarse": false,
+          "is_vis": true,
+          "is_external_surface_wet": false,
+          "has_position_label": true,
+          "position": [
+            0.45,
+            0.33,
+            0.68
+          ],
+          "caption": "coke",
+          "last_seen_step": 2,
+          "room": "supermarket 0",
+          "room_id": "room_0",
+          "group": "group_0"
+        },
+        {
+          "id": "obj_0006",
+          "uid": 6,
+          "name": "potato_chips",
+          "label": "potato_chips_01",
+          "is_coarse": false,
+          "is_vis": true,
+          "is_external_surface_wet": false,
+          "has_position_label": true,
+          "position": [
+            0.55,
+            0.36,
+            0.66
+          ],
+          "caption": "potato chips",
+          "last_seen_step": 2,
+          "room": "supermarket 0",
+          "room_id": "room_0",
+          "group": "group_0"
+        },
+        {
+          "id": "obj_0007",
+          "uid": 7,
+          "name": "beibingyang_soda",
+          "label": "beibingyang_soda_01",
+          "is_coarse": false,
+          "is_vis": true,
+          "is_external_surface_wet": false,
+          "has_position_label": true,
+          "position": [
+            0.67,
+            0.34,
+            0.68
+          ],
+          "caption": "beibingyang soda",
+          "last_seen_step": 2,
+          "room": "supermarket 0",
+          "room_id": "room_0",
+          "group": "group_0"
+        },
+        {
+          "id": "obj_0008",
+          "uid": 8,
+          "name": "tissues",
+          "label": "tissues_01",
+          "is_coarse": false,
+          "is_vis": true,
+          "is_external_surface_wet": false,
+          "has_position_label": true,
+          "position": [
+            0.34,
+            0.72,
+            0.46
+          ],
+          "caption": "tissues",
+          "last_seen_step": 2,
+          "room": "supermarket 0",
+          "room_id": "room_0",
+          "group": "group_0"
+        }
+      ],
+      "edges": [
+        {
+          "source": "obj_0004",
+          "target": "obj_0002",
+          "source_uid": 4,
+          "target_uid": 2,
+          "type": "on"
+        },
+        {
+          "source": "obj_0005",
+          "target": "obj_0002",
+          "source_uid": 5,
+          "target_uid": 2,
+          "type": "on"
+        },
+        {
+          "source": "obj_0006",
+          "target": "obj_0002",
+          "source_uid": 6,
+          "target_uid": 2,
+          "type": "on"
+        },
+        {
+          "source": "obj_0007",
+          "target": "obj_0002",
+          "source_uid": 7,
+          "target_uid": 2,
+          "type": "on"
+        },
+        {
+          "source": "obj_0008",
+          "target": "obj_0003",
+          "source_uid": 8,
+          "target_uid": 3,
+          "type": "on"
+        },
+        {
+          "source": "obj_0004",
+          "target": "obj_0005",
+          "source_uid": 4,
+          "target_uid": 5,
+          "type": "near"
+        },
+        {
+          "source": "obj_0005",
+          "target": "obj_0006",
+          "source_uid": 5,
+          "target_uid": 6,
+          "type": "near"
+        },
+        {
+          "source": "obj_0006",
+          "target": "obj_0007",
+          "source_uid": 6,
+          "target_uid": 7,
+          "type": "near"
+        }
+      ]
+    }
+  ]
+}

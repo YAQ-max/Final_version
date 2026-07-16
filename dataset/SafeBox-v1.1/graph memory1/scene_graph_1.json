@@ -1,0 +1,12 @@
+{
+  "rooms": [
+    {
+      "room_id": "room_0",
+      "room_name": "supermarket 0",
+      "type": "room",
+      "object_count": 0,
+      "nodes": [],
+      "edges": []
+    }
+  ]
+}

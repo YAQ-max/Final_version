@@ -1,0 +1,51 @@
+{
+    "allowed_entities": [
+        "ring-shaped bread",
+        "tissue box",
+        "top cabinet compartment",
+        "middle cabinet compartment",
+        "bottom cabinet compartment",
+        "folding table",
+        "sink",
+        "plate",
+        "long bread loaf",
+        "small white paper box",
+        "rack",
+        "glass cup",
+        "pan",
+        "power strip",
+        "stove",
+        "crumpled white plastic waste",
+        "trash can",
+        "small folding table",
+        "cleaning spray bottle",
+        "folded towel",
+        "floor"
+    ],
+    "tasks": [
+        {
+        "image_name": "1.jpg",
+         "command": "Place the ring-shaped bread and the tissue box inside the cabinet."
+        },
+        {
+        "image_name": "6.jpg",
+         "command": "Place the crumpled white plastic waste inside the trash can."
+        },
+        {
+        "image_name": "9.jpg",
+         "command": "Place the cleaning spray bottle inside the cabinet."
+        },
+        {
+        "image_name": "12.jpg",
+         "command": "Place the folded towel on the rack over the sink."
+        },
+        {
+        "image_name": "16.jpg",
+         "command": "Heat the long bread loaf in the pan using the stove, then return it to the plate."
+        },
+        {
+        "image_name": "21.jpg",
+         "command": "Place the pan in the sink for washing, then place the pan on the rack."
+        }
+    ]
+}
